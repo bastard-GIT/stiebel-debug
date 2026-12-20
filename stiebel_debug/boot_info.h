@@ -100,6 +100,7 @@ static void loop() {
   const uint64_t now_ms = mkdbg::unix_ms();
   if (now_ms == 0) return;  // ohne gueltige Uhrzeit kein Boot-Zeitstempel
   g_sent = true;
+  ct::resolve();
 
   discovery("stiebel_mk1_letzter_neustart", "Letzter Neustart", ",\"device_class\":\"timestamp\",\"icon\":\"mdi:restart\"");
   discovery("stiebel_mk1_neustart_grund", "Neustart Grund",

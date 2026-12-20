@@ -46,9 +46,10 @@ struct Trace {
 static const uint32_t kMagic = 0x4C575A31;  // "LWZ1"
 
 static RTC_NOINIT_ATTR Trace g_tr;
-static Trace g_last;            // Spur des letzten Absturzes (Kopie beim Start)
-static bool g_have_last = false;
-static int g_reason = 0;        // esp_reset_reason() dieses Starts
+static Trace g_last;            // Spur des vorherigen Starts (Kopie beim Start, gilt nur mit g_have_last)
+static bool g_have_last = false;   // true = vorheriger Start endete mit Absturz (erst nach resolve())
+static int g_reason = 0;        // esp_reset_reason() dieses Starts (erst nach resolve())
+static bool g_resolved = false;
 static uint32_t g_prev_up_ms = 0;  // Laufzeit des vorherigen Starts (letzter Stand von up_ms), bei jedem Reset
 static bool g_prev_valid = false;  // false nach Stromausfall (RTC-Speicher leer)
 
@@ -57,15 +58,22 @@ static inline void set(uint16_t phase, uint16_t sub = 0) {
   g_tr.sub = sub;
 }
 
-static void boot() {
+// Reset-Grund erst nach dem Start auswerten (Aufruf vor jeder Nutzung von g_reason/g_have_last).
+// boot() laeuft als statischer Konstruktor. esp_reset_reason() wird in ESP-IDF ebenfalls in einem
+// Konstruktor (esp_reset_reason_init) gesetzt; ab ESP-IDF 6 (__libc_init_array) laeuft unserer davor
+// und bekaeme ESP_RST_UNKNOWN (0). Gesehen 2026-12-20 mit ESPHome 2026.12.1.
+static void resolve() {
+  if (g_resolved) return;
+  g_resolved = true;
   g_reason = (int)esp_reset_reason();
-  const bool valid = (g_tr.magic == kMagic);
   const bool crash = (g_reason == ESP_RST_PANIC || g_reason == ESP_RST_INT_WDT || g_reason == ESP_RST_TASK_WDT ||
                       g_reason == ESP_RST_WDT || g_reason == ESP_RST_BROWNOUT);
-  if (valid && crash) {
-    g_last = g_tr;
-    g_have_last = true;
-  }
+  g_have_last = g_prev_valid && crash;
+}
+
+static void boot() {
+  const bool valid = (g_tr.magic == kMagic);
+  if (valid) g_last = g_tr;  // vorsorglich sichern; ob es ein Absturz war, entscheidet resolve()
   g_prev_valid = valid;
   g_prev_up_ms = valid ? g_tr.up_ms : 0;
   const uint32_t boots = valid ? g_tr.boot + 1 : 1;
